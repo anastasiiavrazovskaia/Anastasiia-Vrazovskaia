@@ -1,0 +1,49 @@
+WITH base_data AS (
+    SELECT 
+        a.id,
+        a.days_exposition,
+        a.last_price,
+        c.city,
+        c.city_id,
+        t.type,
+        PERCENTILE_DISC(0.99) WITHIN GROUP (ORDER BY f.total_area) AS total_area_limit,
+        PERCENTILE_DISC(0.99) WITHIN GROUP (ORDER BY f.rooms) AS rooms_limit,
+        PERCENTILE_DISC(0.99) WITHIN GROUP (ORDER BY f.balcony) AS balcony_limit,
+        PERCENTILE_DISC(0.99) WITHIN GROUP (ORDER BY f.floor) AS floor_limit
+    FROM real_estate.advertisement AS a
+    JOIN real_estate.flats AS f ON a.id = f.id
+    JOIN real_estate.type AS t ON f.type_id=t.type_id 
+    JOIN real_estate.city AS c ON f.city_id = c.city_id
+    GROUP BY a.id, c.city, c.city_id, t.type  
+),
+categorized AS (
+    SELECT 
+        *,
+        CASE 
+         WHEN city = 'Санкт-Петербург' THEN 'Санкт-Петербург'
+         ELSE 'Другие города ЛенОбл'
+        END AS region
+    FROM base_data
+    WHERE total_area_limit > 0
+),
+exposition AS (
+    SELECT 
+        *,
+        CASE 
+            WHEN days_exposition <= 30 THEN 'до месяца'
+            WHEN days_exposition <= 90 THEN 'до трех месяцев'
+            WHEN days_exposition <= 180 THEN 'до полугода'
+            ELSE 'более полугода'
+        END AS exposition_category
+    FROM categorized
+)
+SELECT 
+    region AS "Регион",
+    exposition_category AS "Сегмент активности",
+    ROUND(AVG(total_area_limit)::NUMERIC, 0) AS "Средняя площадь",
+    ROUND(AVG(last_price /total_area_limit)::NUMERIC, 0) AS "Средняя цена за 1м²",
+    PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY rooms_limit) AS "Медиана кол-ва комнат",
+    PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY balcony_limit) AS "Медиана кол-ва балконов",
+    PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY floor_limit) AS "Медиана этажности"
+FROM exposition
+GROUP BY region, exposition_category
